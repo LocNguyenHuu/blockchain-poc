@@ -1,0 +1,63 @@
+# docker-compose.yml — Runs all three services plus a second Go node for P2P testing.
+#
+# Services:
+#   rust-engine — The Rust mining/crypto engine (shared by both Go nodes)
+#   go-node-1   — Primary Go node (API on 8080, P2P on 6000)
+#   go-node-2   — Second Go node (API on 8081, P2P on 6001, seeds from go-node-1)
+#   dashboard   — React dashboard (served on 3000, proxies API to go-node-1)
+#
+# Usage:
+#   docker-compose up --build       # Build and start all services
+#   docker-compose up rust-engine go-node-1 dashboard  # Start subset
+
+services:
+  rust-engine:
+    build: ./rust-engine
+    ports:
+      - "9090:9090"
+    environment:
+      - PORT=9090
+      - INITIAL_DIFFICULTY=4
+      - RUST_LOG=info
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9090/chain/length"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  go-node-1:
+    build: ./go-node
+    ports:
+      - "8080:8080"
+      - "6000:6000"
+    environment:
+      - API_PORT=8080
+      - P2P_PORT=6000
+      - RUST_ENGINE_URL=http://rust-engine:9090
+      - SEED_PEERS=
+    depends_on:
+      rust-engine:
+        condition: service_healthy
+
+  go-node-2:
+    build: ./go-node
+    ports:
+      - "8081:8080"
+      - "6001:6000"
+    environment:
+      - API_PORT=8080
+      - P2P_PORT=6000
+      - RUST_ENGINE_URL=http://rust-engine:9090
+      - SEED_PEERS=go-node-1:6000
+    depends_on:
+      rust-engine:
+        condition: service_healthy
+      go-node-1:
+        condition: service_started
+
+  dashboard:
+    build: ./dashboard
+    ports:
+      - "3000:3000"
+    depends_on:
+      - go-node-1

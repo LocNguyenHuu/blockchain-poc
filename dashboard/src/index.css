@@ -1,0 +1,27 @@
+/* index.css — Global styles for the blockchain dashboard.
+   Tailwind CSS is loaded via the @tailwindcss/vite plugin.
+   We keep custom CSS minimal — use Tailwind utility classes in components. */
+
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Thin scrollbar for overflow panels */
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #475569;
+  border-radius: 2px;
+}

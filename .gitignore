@@ -1,0 +1,74 @@
+# ─── AI / Claude ────────────────────────────────────────────────────────────
+# Claude Code project memory, session files, and plans
+.claude/
+
+# Project specification for AI assistants — not useful to collaborators
+CLAUDE.md
+
+
+# ─── Rust (rust-engine/) ─────────────────────────────────────────────────────
+# Compiled output, dependency cache, and incremental build artifacts.
+# This directory can easily exceed 1 GB — never commit it.
+rust-engine/target/
+
+
+# ─── Go (go-node/) ───────────────────────────────────────────────────────────
+# Compiled binary produced by `go build` or `make dev-go`
+go-node/go-node
+
+
+# ─── Node / Dashboard (dashboard/) ───────────────────────────────────────────
+# Installed npm packages — restored with `npm install`
+dashboard/node_modules/
+
+# Vite production build output — regenerated with `npm run build`
+dashboard/dist/
+
+# Vite dev server cache
+dashboard/.vite/
+
+
+# ─── Secrets & Environment ───────────────────────────────────────────────────
+# Never commit secrets. These patterns catch the most common cases.
+.env
+.env.*
+!.env.example       # Allow a committed example file
+
+*.pem
+*.key
+*.cert
+
+
+# ─── OS Noise ────────────────────────────────────────────────────────────────
+.DS_Store           # macOS Finder metadata
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db           # Windows thumbnail cache
+ehthumbs.db
+Desktop.ini
+
+
+# ─── Editor / IDE ────────────────────────────────────────────────────────────
+# VS Code — uncomment if your team doesn't share workspace settings
+# .vscode/
+
+# JetBrains (GoLand, RustRover, WebStorm, etc.)
+.idea/
+*.iml
+
+# Vim
+*.swp
+*.swo
+*~
+
+# Emacs
+\#*\#
+.#*
+
+
+# ─── Logs & Temp ─────────────────────────────────────────────────────────────
+*.log
+*.tmp
+*.temp
