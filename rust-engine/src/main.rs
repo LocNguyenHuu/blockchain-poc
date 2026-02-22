@@ -1,15 +1,18 @@
 // main.rs — Entry point for the Rust mining engine.
 //
-// Sets up the Axum HTTP server with all routes, injects shared chain state,
-// and configures CORS so the Go node can call these internal APIs.
-// Listens on PORT env var (default: 9090).
+// Sets up the Axum HTTP server with all routes, injects shared chain state
+// and world state, and configures CORS so the Go node can call these
+// internal APIs. Listens on PORT env var (default: 9090).
 
 mod api;
 mod chain;
 mod crypto;
 mod error;
+mod executor;
 mod miner;
 mod models;
+mod state;
+mod vm;
 
 use std::sync::{Arc, RwLock};
 
@@ -21,6 +24,7 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 
 use chain::{Chain, SharedChain};
+use state::{SharedState, WorldState};
 
 #[tokio::main]
 async fn main() {
@@ -42,7 +46,13 @@ async fn main() {
     // Create the shared chain state — all handlers share this via Arc<RwLock>
     let chain: SharedChain = Arc::new(RwLock::new(Chain::new(difficulty)));
 
+    // Create the shared world state — tracks account balances and contracts
+    let world_state: SharedState = Arc::new(RwLock::new(WorldState::new()));
+
     info!(difficulty, "Blockchain initialized with genesis block");
+
+    // Combine chain and state into a single Axum State tuple
+    let app_state: api::AppState = (chain, world_state);
 
     // CORS: allow any origin since Go node may run on a different host in Docker
     let cors = CorsLayer::new()
@@ -64,8 +74,16 @@ async fn main() {
         .route("/wallet/generate", post(api::generate_wallet))
         .route("/wallet/sign", post(api::sign_message))
         .route("/wallet/verify", post(api::verify_signature))
+        // State endpoints (account balances, contracts)
+        .route("/state", get(api::get_state))
+        .route("/state/balance/{address}", get(api::get_balance))
+        .route("/state/contract/{address}", get(api::get_contract))
+        // VM endpoints (smart contract tools)
+        .route("/vm/parse", post(api::parse_program_handler))
+        // Contract endpoints (dry-run execution)
+        .route("/contracts/execute", post(api::execute_contract_handler))
         // Inject shared state and CORS middleware
-        .with_state(chain)
+        .with_state(app_state)
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", port);

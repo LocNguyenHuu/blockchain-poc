@@ -18,7 +18,7 @@ type Block struct {
 	Difficulty   uint32        `json:"difficulty"`
 }
 
-// Transaction represents a value transfer between two wallets.
+// Transaction represents a value transfer, contract deployment, or contract call.
 type Transaction struct {
 	ID        string  `json:"id"`
 	From      string  `json:"from"`
@@ -26,6 +26,10 @@ type Transaction struct {
 	Amount    float64 `json:"amount"`
 	Signature string  `json:"signature"`
 	Timestamp int64   `json:"timestamp"`
+	// Smart contract fields (optional — omitted for plain transfers)
+	TxType   string `json:"tx_type,omitempty"`
+	Data     string `json:"data,omitempty"`
+	GasLimit uint64 `json:"gas_limit,omitempty"`
 }
 
 // Wallet holds the public and private key pair for a user's wallet.
@@ -83,4 +87,76 @@ type RespondChainPayload struct {
 type PeerInfo struct {
 	Address     string `json:"address"`
 	ConnectedAt string `json:"connected_at"`
+}
+
+// MineResponse is returned by POST /blocks/mine on the Rust engine.
+// It includes the mined block and receipts for each transaction.
+type MineResponse struct {
+	Block    Block                `json:"block"`
+	Receipts []TransactionReceipt `json:"receipts"`
+}
+
+// TransactionReceipt records the result of applying a single transaction.
+type TransactionReceipt struct {
+	TxID            string   `json:"tx_id"`
+	Success         bool     `json:"success"`
+	GasUsed         uint64   `json:"gas_used"`
+	Error           *string  `json:"error"`
+	ContractAddress *string  `json:"contract_address"`
+	Trace           []string `json:"trace"`
+}
+
+// StateResponse is returned by GET /state on the Rust engine.
+type StateResponse struct {
+	Balances  map[string]int64          `json:"balances"`
+	Contracts map[string]ContractInfo   `json:"contracts"`
+}
+
+// ContractInfo holds a deployed contract's code and storage.
+type ContractInfo struct {
+	Code     string           `json:"code"`
+	Deployer string           `json:"deployer"`
+	Storage  map[string]int64 `json:"storage"`
+}
+
+// BalanceResponse is returned by GET /state/balance/:address.
+type BalanceResponse struct {
+	Address string `json:"address"`
+	Balance int64  `json:"balance"`
+}
+
+// ParseResponse is returned by POST /vm/parse on the Rust engine.
+type ParseResponse struct {
+	Valid        bool    `json:"valid"`
+	OpcodeCount  int     `json:"opcode_count"`
+	EstimatedGas uint64  `json:"estimated_gas"`
+	Error        *string `json:"error"`
+}
+
+// ContractResponse is returned by GET /state/contract/:address.
+type ContractResponse struct {
+	Address  string           `json:"address"`
+	Code     string           `json:"code"`
+	Deployer string           `json:"deployer"`
+	Storage  map[string]int64 `json:"storage"`
+	Balance  int64            `json:"balance"`
+}
+
+// ExecuteRequest is the body for POST /contracts/execute.
+type ExecuteRequest struct {
+	Address   string `json:"address"`
+	Caller    string `json:"caller,omitempty"`
+	CallValue int64  `json:"call_value,omitempty"`
+	GasLimit  uint64 `json:"gas_limit,omitempty"`
+}
+
+// ExecutionResult is returned by POST /contracts/execute (dry-run).
+type ExecutionResult struct {
+	Success        bool              `json:"success"`
+	GasUsed        uint64            `json:"gas_used"`
+	ReturnStack    []int64           `json:"return_stack"`
+	StorageUpdates map[string]int64  `json:"storage_updates"`
+	Transfers      [][]interface{}   `json:"transfers"`
+	Error          *string           `json:"error"`
+	Trace          []string          `json:"trace"`
 }

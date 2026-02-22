@@ -49,6 +49,17 @@ export function BlockCard({ block }: BlockCardProps) {
             )}
           </div>
           <div className="flex items-center gap-4 text-sm text-slate-400">
+            {/* Contract type badges in summary */}
+            {block.transactions.some((tx) => tx.tx_type === 'deploy') && (
+              <span className="text-xs bg-purple-500/20 text-purple-400 px-1.5 py-0.5 rounded">
+                deploy
+              </span>
+            )}
+            {block.transactions.some((tx) => tx.tx_type === 'call') && (
+              <span className="text-xs bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded">
+                call
+              </span>
+            )}
             <span>{block.transactions.length} tx</span>
             <span>{formatTimestamp(block.timestamp)}</span>
             <span className="text-slate-500">{expanded ? '▲' : '▼'}</span>
@@ -83,15 +94,36 @@ export function BlockCard({ block }: BlockCardProps) {
               <div className="space-y-2">
                 {block.transactions.map((tx) => (
                   <div key={tx.id} className="bg-slate-700/50 rounded p-3 text-xs font-mono">
-                    <div className="text-slate-400 mb-1">{tx.id}</div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-slate-400">{tx.id}</span>
+                      {tx.tx_type === 'deploy' && (
+                        <span className="text-xs bg-purple-500/20 text-purple-400 px-1.5 py-0.5 rounded">
+                          deploy
+                        </span>
+                      )}
+                      {tx.tx_type === 'call' && (
+                        <span className="text-xs bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded">
+                          call
+                        </span>
+                      )}
+                      {tx.gas_limit ? (
+                        <span className="text-xs text-slate-500">gas: {tx.gas_limit}</span>
+                      ) : null}
+                    </div>
                     <div className="flex justify-between items-center">
                       <div className="text-slate-300">
                         <span className="text-slate-500">from</span> {tx.from.slice(0, 16)}...
                       </div>
-                      <div className="text-emerald-400 font-semibold">+{tx.amount}</div>
-                      <div className="text-slate-300">
-                        <span className="text-slate-500">to</span> {tx.to.slice(0, 16)}...
-                      </div>
+                      {tx.amount > 0 && (
+                        <div className="text-emerald-400 font-semibold">+{tx.amount}</div>
+                      )}
+                      {tx.to ? (
+                        <div className="text-slate-300">
+                          <span className="text-slate-500">to</span> {tx.to.slice(0, 16)}...
+                        </div>
+                      ) : (
+                        <div className="text-purple-400">new contract</div>
+                      )}
                     </div>
                   </div>
                 ))}

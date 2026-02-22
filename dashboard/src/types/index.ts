@@ -10,6 +10,10 @@ export interface Transaction {
   amount: number;
   signature: string;
   timestamp: number;
+  // Smart contract fields (optional — absent for plain transfers)
+  tx_type?: string;
+  data?: string;
+  gas_limit?: number;
 }
 
 export interface Block {
@@ -61,7 +65,9 @@ export type WebSocketEventType =
   | 'new_tx'
   | 'peer_update'
   | 'mining_started'
-  | 'mining_complete';
+  | 'mining_complete'
+  | 'contract_deployed'
+  | 'contract_called';
 
 export interface WebSocketEvent {
   type: WebSocketEventType;
@@ -71,4 +77,61 @@ export interface WebSocketEvent {
 export interface MiningCompleteData {
   block_index: number;
   duration_ms: number;
+}
+
+// ── Smart Contract Types ─────────────────────────────────────────────────────
+
+export interface TransactionReceipt {
+  tx_id: string;
+  success: boolean;
+  gas_used: number;
+  error: string | null;
+  contract_address: string | null;
+  trace: string[];
+}
+
+export interface MineResponse {
+  block: Block;
+  receipts: TransactionReceipt[];
+}
+
+export interface BalanceResponse {
+  address: string;
+  balance: number;
+}
+
+export interface StateResponse {
+  balances: Record<string, number>;
+  contracts: Record<string, ContractInfo>;
+}
+
+export interface ContractInfo {
+  code: string;
+  deployer: string;
+  storage: Record<string, number>;
+}
+
+export interface ContractResponse {
+  address: string;
+  code: string;
+  deployer: string;
+  storage: Record<string, number>;
+  balance: number;
+}
+
+export interface ExecutionResult {
+  success: boolean;
+  gas_used: number;
+  return_stack: number[];
+  storage_updates: Record<string, number>;
+  transfers: [string, number][];
+  error: string | null;
+  trace: string[];
+}
+
+export interface ParseResponse {
+  valid: boolean;
+  opcode_count: number;
+  estimated_gas: number;
+  error: string | null;
 }

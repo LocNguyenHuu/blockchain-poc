@@ -32,6 +32,17 @@ func NewRouter(h *Handler) http.Handler {
 	// Peers
 	mux.HandleFunc("GET /api/peers", h.GetPeers)
 
+	// State (balances, contracts)
+	mux.HandleFunc("GET /api/state", h.GetState)
+	mux.HandleFunc("GET /api/state/balance/{address}", h.GetBalance)
+	mux.HandleFunc("GET /api/state/contract/{address}", h.GetContract)
+
+	// VM (smart contract tools)
+	mux.HandleFunc("POST /api/vm/parse", h.ParseProgram)
+
+	// Contracts (dry-run execution)
+	mux.HandleFunc("POST /api/contracts/execute", h.ExecuteContract)
+
 	// WebSocket — upgraded from HTTP GET
 	mux.HandleFunc("GET /api/ws", func(w http.ResponseWriter, r *http.Request) {
 		ServeWs(h.Hub, w, r)

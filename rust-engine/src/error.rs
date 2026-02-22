@@ -27,6 +27,12 @@ pub enum AppError {
 
     #[error("Bad request: {0}")]
     BadRequest(String),
+
+    #[error("VM execution error: {0}")]
+    VmError(String),
+
+    #[error("Contract not found: {0}")]
+    ContractNotFound(String),
 }
 
 /// Convert AppError into an HTTP response.
@@ -43,6 +49,8 @@ impl IntoResponse for AppError {
             }
             AppError::CryptoError(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            AppError::VmError(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            AppError::ContractNotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
         };
 
         let body = Json(json!({ "error": message }));

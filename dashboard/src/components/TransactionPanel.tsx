@@ -11,9 +11,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createWallet, submitTransaction, getMempool } from '../api/client';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { BalanceViewer } from './BalanceViewer';
 import type { Wallet, Transaction, WebSocketEvent } from '../types';
 
-export function TransactionPanel() {
+interface TransactionPanelProps {
+  onWalletCreated?: (address: string) => void;
+}
+
+export function TransactionPanel({ onWalletCreated }: TransactionPanelProps) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
 
@@ -54,6 +59,7 @@ export function TransactionPanel() {
     try {
       const w = await createWallet();
       setWallet(w);
+      onWalletCreated?.(w.public_key);
     } catch (e) {
       alert(`Failed to create wallet: ${e instanceof Error ? e.message : 'unknown error'}`);
     } finally {
@@ -124,6 +130,8 @@ export function TransactionPanel() {
             </div>
           </div>
         )}
+
+        {wallet && <BalanceViewer address={wallet.public_key} />}
 
         {!wallet && (
           <p className="text-slate-500 text-xs">No wallet yet. Click "Create Wallet" to generate a keypair.</p>

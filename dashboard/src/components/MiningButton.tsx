@@ -19,7 +19,8 @@ export function MiningButton({ onMined }: MiningButtonProps) {
     setMining(true);
     setLastResult(null);
     try {
-      const block = await mineBlock();
+      const result = await mineBlock();
+      const block = result.block;
       setLastResult(`Block #${block.index} mined! Hash: ${block.hash.slice(0, 12)}...`);
       onMined?.();
     } catch (e) {

@@ -1,15 +1,25 @@
 // App.tsx — Root layout for the blockchain dashboard.
 //
-// Three-panel layout:
+// Three-panel layout with a tabbed center panel:
 //   Left   (40%) — Chain Explorer: browsable list of all blocks
-//   Center (30%) — Transaction Panel: wallet + mempool
+//   Center (30%) — Tabbed: [Transactions] [Contracts]
 //   Right  (30%) — Network Monitor: peers, stats, mining button
+//
+// The active wallet address is lifted to this level so both the
+// TransactionPanel and ContractPanel can use it.
 
+import { useState } from 'react';
 import { ChainExplorer } from './components/ChainExplorer';
 import { TransactionPanel } from './components/TransactionPanel';
+import { ContractPanel } from './components/ContractPanel';
 import { NetworkMonitor } from './components/NetworkMonitor';
 
+type CenterTab = 'transactions' | 'contracts';
+
 function App() {
+  const [activeTab, setActiveTab] = useState<CenterTab>('transactions');
+  const [walletAddress, setWalletAddress] = useState<string | null>(null);
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col">
       {/* Header */}
@@ -28,9 +38,40 @@ function App() {
           <ChainExplorer />
         </div>
 
-        {/* Center: Transaction Panel */}
-        <div className="w-[30%] overflow-hidden">
-          <TransactionPanel />
+        {/* Center: Tabbed Panel */}
+        <div className="w-[30%] overflow-hidden flex flex-col">
+          {/* Tab buttons */}
+          <div className="flex mb-3 bg-slate-800 rounded-lg p-1">
+            <button
+              onClick={() => setActiveTab('transactions')}
+              className={`flex-1 text-sm py-1.5 rounded-md transition-colors ${
+                activeTab === 'transactions'
+                  ? 'bg-slate-700 text-slate-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Transactions
+            </button>
+            <button
+              onClick={() => setActiveTab('contracts')}
+              className={`flex-1 text-sm py-1.5 rounded-md transition-colors ${
+                activeTab === 'contracts'
+                  ? 'bg-slate-700 text-slate-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Contracts
+            </button>
+          </div>
+
+          {/* Tab content */}
+          <div className="flex-1 overflow-hidden">
+            {activeTab === 'transactions' ? (
+              <TransactionPanel onWalletCreated={setWalletAddress} />
+            ) : (
+              <ContractPanel walletAddress={walletAddress} />
+            )}
+          </div>
         </div>
 
         {/* Right: Network Monitor */}

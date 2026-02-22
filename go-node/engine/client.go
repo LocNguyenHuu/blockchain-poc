@@ -66,14 +66,18 @@ func (c *Client) GetChainLength() (*types.ChainLengthResponse, error) {
 
 // MineBlock asks the Rust engine to mine a new block with the given transactions.
 // This call blocks until mining completes, which may take seconds or minutes
-// depending on the current difficulty.
-func (c *Client) MineBlock(txns []types.Transaction, difficulty uint32) (*types.Block, error) {
+// depending on the current difficulty. The minerAddress receives the mining reward.
+func (c *Client) MineBlock(txns []types.Transaction, difficulty uint32, minerAddress string) (*types.MineResponse, error) {
 	body := map[string]interface{}{
-		"transactions": txns,
-		"difficulty":   difficulty,
+		"transactions":  txns,
+		"difficulty":    difficulty,
+		"miner_address": minerAddress,
 	}
 	if txns == nil {
 		body["transactions"] = []types.Transaction{} // Always send an array, never null
+	}
+	if minerAddress == "" {
+		body["miner_address"] = "coinbase"
 	}
 
 	data, err := json.Marshal(body)
@@ -92,11 +96,11 @@ func (c *Client) MineBlock(txns []types.Transaction, difficulty uint32) (*types.
 		return nil, fmt.Errorf("mine block failed (status %d): %s", resp.StatusCode, string(bodyBytes))
 	}
 
-	var block types.Block
-	if err := json.NewDecoder(resp.Body).Decode(&block); err != nil {
+	var result types.MineResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("decode mine response: %w", err)
 	}
-	return &block, nil
+	return &result, nil
 }
 
 // ValidateChain asks the Rust engine to validate a chain received from a peer.
@@ -156,6 +160,102 @@ func (c *Client) GenerateWallet() (*types.Wallet, error) {
 		return nil, fmt.Errorf("decode wallet response: %w", err)
 	}
 	return &wallet, nil
+}
+
+// GetState fetches the full world state (balances and contracts) from the Rust engine.
+func (c *Client) GetState() (*types.StateResponse, error) {
+	resp, err := c.httpClient.Get(c.baseURL + "/state")
+	if err != nil {
+		return nil, fmt.Errorf("get state: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var result types.StateResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode state response: %w", err)
+	}
+	return &result, nil
+}
+
+// GetBalance fetches a single account's token balance from the Rust engine.
+func (c *Client) GetBalance(address string) (*types.BalanceResponse, error) {
+	resp, err := c.httpClient.Get(c.baseURL + "/state/balance/" + address)
+	if err != nil {
+		return nil, fmt.Errorf("get balance: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var result types.BalanceResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode balance response: %w", err)
+	}
+	return &result, nil
+}
+
+// ParseProgram validates assembly source code without executing it.
+func (c *Client) ParseProgram(code string) (*types.ParseResponse, error) {
+	body := map[string]string{"code": code}
+	data, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("marshal parse request: %w", err)
+	}
+
+	resp, err := c.httpClient.Post(c.baseURL+"/vm/parse", "application/json", bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("parse program: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var result types.ParseResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode parse response: %w", err)
+	}
+	return &result, nil
+}
+
+// GetContract fetches details about a deployed contract from the Rust engine.
+func (c *Client) GetContract(address string) (*types.ContractResponse, error) {
+	resp, err := c.httpClient.Get(c.baseURL + "/state/contract/" + address)
+	if err != nil {
+		return nil, fmt.Errorf("get contract: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusInternalServerError {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("contract not found: %s", string(bodyBytes))
+	}
+
+	var result types.ContractResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode contract response: %w", err)
+	}
+	return &result, nil
+}
+
+// ExecuteContract performs a dry-run contract execution without persisting state changes.
+func (c *Client) ExecuteContract(req types.ExecuteRequest) (*types.ExecutionResult, error) {
+	data, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("marshal execute request: %w", err)
+	}
+
+	resp, err := c.httpClient.Post(c.baseURL+"/contracts/execute", "application/json", bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("execute contract: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("execute contract failed (status %d): %s", resp.StatusCode, string(bodyBytes))
+	}
+
+	var result types.ExecutionResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode execution result: %w", err)
+	}
+	return &result, nil
 }
 
 // VerifySignature asks the Rust engine to verify an Ed25519 signature.

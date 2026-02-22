@@ -103,13 +103,20 @@ func (h *Handler) PostTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Basic field validation
-	if tx.From == "" || tx.To == "" {
-		writeError(w, http.StatusBadRequest, "from and to addresses are required")
+	if tx.From == "" {
+		writeError(w, http.StatusBadRequest, "from address is required")
 		return
 	}
-	if tx.Amount <= 0 {
-		writeError(w, http.StatusBadRequest, "amount must be positive")
-		return
+	// For deploy transactions, 'to' can be empty and amount can be 0
+	if tx.TxType != "deploy" {
+		if tx.To == "" {
+			writeError(w, http.StatusBadRequest, "to address is required")
+			return
+		}
+		if tx.TxType != "call" && tx.Amount <= 0 {
+			writeError(w, http.StatusBadRequest, "amount must be positive")
+			return
+		}
 	}
 	if tx.Signature == "" {
 		writeError(w, http.StatusBadRequest, "signature is required")
@@ -125,8 +132,16 @@ func (h *Handler) PostTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.Mempool.Add(tx)
-	log.Printf("Transaction added to mempool: %s (%.2f from %s... to %s...)",
-		tx.ID, tx.Amount, tx.From[:8], tx.To[:8])
+	toAddr := tx.To
+	if len(toAddr) > 8 {
+		toAddr = toAddr[:8] + "..."
+	}
+	fromAddr := tx.From
+	if len(fromAddr) > 8 {
+		fromAddr = fromAddr[:8] + "..."
+	}
+	log.Printf("Transaction added to mempool: %s (type=%s, %.2f from %s to %s)",
+		tx.ID, tx.TxType, tx.Amount, fromAddr, toAddr)
 
 	// Notify WebSocket clients about the new transaction
 	h.Hub.Broadcast("new_tx", tx)
@@ -153,6 +168,13 @@ func (h *Handler) GetMempool(w http.ResponseWriter, r *http.Request) {
 // PostMine triggers block mining using the current mempool transactions.
 // POST /api/mine
 func (h *Handler) PostMine(w http.ResponseWriter, r *http.Request) {
+	// Parse optional miner_address from request body
+	var mineReq struct {
+		MinerAddress string `json:"miner_address"`
+	}
+	// Ignore decode errors — miner_address is optional
+	_ = json.NewDecoder(r.Body).Decode(&mineReq)
+
 	// Get pending transactions from the mempool
 	txns := h.Mempool.GetAll()
 
@@ -167,13 +189,14 @@ func (h *Handler) PostMine(w http.ResponseWriter, r *http.Request) {
 	h.Hub.Broadcast("mining_started", map[string]interface{}{})
 
 	start := time.Now()
-	block, err := h.Engine.MineBlock(txns, chain.Difficulty)
+	result, err := h.Engine.MineBlock(txns, chain.Difficulty, mineReq.MinerAddress)
 	if err != nil {
 		log.Printf("Mining failed: %v", err)
 		writeError(w, http.StatusInternalServerError, "mining failed: "+err.Error())
 		return
 	}
 
+	block := result.Block
 	elapsed := time.Since(start)
 	log.Printf("Block mined: index=%d hash=%s... in %dms", block.Index, block.Hash[:12], elapsed.Milliseconds())
 
@@ -191,7 +214,36 @@ func (h *Handler) PostMine(w http.ResponseWriter, r *http.Request) {
 	})
 	h.Hub.Broadcast("new_block", block)
 
-	writeJSON(w, http.StatusOK, block)
+	// Broadcast contract events from transaction receipts
+	for _, receipt := range result.Receipts {
+		if receipt.ContractAddress == nil {
+			continue
+		}
+		// Determine event type from the original transaction
+		for _, tx := range txns {
+			if tx.ID == receipt.TxID {
+				switch tx.TxType {
+				case "deploy":
+					h.Hub.Broadcast("contract_deployed", map[string]interface{}{
+						"tx_id":            receipt.TxID,
+						"contract_address": *receipt.ContractAddress,
+						"success":          receipt.Success,
+						"gas_used":         receipt.GasUsed,
+					})
+				case "call":
+					h.Hub.Broadcast("contract_called", map[string]interface{}{
+						"tx_id":            receipt.TxID,
+						"contract_address": *receipt.ContractAddress,
+						"success":          receipt.Success,
+						"gas_used":         receipt.GasUsed,
+					})
+				}
+				break
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, result)
 }
 
 // NewWallet generates a new wallet keypair via the Rust engine.
@@ -216,4 +268,98 @@ func (h *Handler) GetPeers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"peers": peers,
 	})
+}
+
+// GetState returns the full world state (balances and contracts) from the Rust engine.
+// GET /api/state
+func (h *Handler) GetState(w http.ResponseWriter, r *http.Request) {
+	state, err := h.Engine.GetState()
+	if err != nil {
+		log.Printf("GetState: %v", err)
+		writeError(w, http.StatusBadGateway, "failed to fetch state from engine")
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+// GetBalance returns the token balance for a single account address.
+// GET /api/state/balance/{address}
+func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
+	address := r.PathValue("address")
+	if address == "" {
+		writeError(w, http.StatusBadRequest, "address is required")
+		return
+	}
+
+	balance, err := h.Engine.GetBalance(address)
+	if err != nil {
+		log.Printf("GetBalance: %v", err)
+		writeError(w, http.StatusBadGateway, "failed to fetch balance from engine")
+		return
+	}
+	writeJSON(w, http.StatusOK, balance)
+}
+
+// GetContract returns details about a deployed contract.
+// GET /api/state/contract/{address}
+func (h *Handler) GetContract(w http.ResponseWriter, r *http.Request) {
+	address := r.PathValue("address")
+	if address == "" {
+		writeError(w, http.StatusBadRequest, "address is required")
+		return
+	}
+
+	contract, err := h.Engine.GetContract(address)
+	if err != nil {
+		log.Printf("GetContract: %v", err)
+		writeError(w, http.StatusNotFound, "contract not found: "+address)
+		return
+	}
+	writeJSON(w, http.StatusOK, contract)
+}
+
+// ExecuteContract performs a dry-run contract execution without persisting state.
+// POST /api/contracts/execute
+func (h *Handler) ExecuteContract(w http.ResponseWriter, r *http.Request) {
+	var req types.ExecuteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if req.Address == "" {
+		writeError(w, http.StatusBadRequest, "contract address is required")
+		return
+	}
+
+	result, err := h.Engine.ExecuteContract(req)
+	if err != nil {
+		log.Printf("ExecuteContract: %v", err)
+		writeError(w, http.StatusBadGateway, "failed to execute contract: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// ParseProgram validates smart contract assembly code without executing it.
+// POST /api/vm/parse
+func (h *Handler) ParseProgram(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if req.Code == "" {
+		writeError(w, http.StatusBadRequest, "code is required")
+		return
+	}
+
+	result, err := h.Engine.ParseProgram(req.Code)
+	if err != nil {
+		log.Printf("ParseProgram: %v", err)
+		writeError(w, http.StatusBadGateway, "failed to parse program via engine")
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
